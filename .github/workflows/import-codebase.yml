@@ -16,7 +16,7 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import io, os, pathlib, urllib.request, zipfile
+          import io, pathlib, urllib.request, zipfile
           url = "https://drive.google.com/uc?export=download&id=10Cw_N2M_bTNGJ6B5-y541BjT94lkV0SU"
           req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
           data = urllib.request.urlopen(req, timeout=60).read()
@@ -39,6 +39,9 @@ jobs:
           PY
       - name: Commit imported project
         run: |
+          git fetch origin main
+          git reset --soft origin/main
+          rm -f IMPORT_TRIGGER.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
