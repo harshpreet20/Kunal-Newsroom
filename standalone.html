@@ -1,0 +1,1340 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NDTV NRCS — Reporter &amp; Newsroom Workflow Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              ndtv: {
+                red: '#E31E24',
+                redDark: '#B9161B',
+                charcoal: '#121212',
+                canvas: '#F5F6F8',
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <style>
+      .tabular-nums { font-variant-numeric: tabular-nums; }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(18, 18, 18, 0.2); border-radius: 9999px; }
+    </style>
+    <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    <script crossorigin src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    <script crossorigin src="https://unpkg.com/lucide@0.453.0/dist/umd/lucide.min.js"></script>
+    <script crossorigin src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
+  </head>
+  <body class="bg-[#F5F6F8] text-[#121212] antialiased">
+    <div id="root">
+      <div class="flex min-h-screen items-center justify-center bg-[#121212] text-white">
+        <div class="text-center">
+          <div class="mx-auto mb-3 inline-block rounded bg-[#E31E24] px-3 py-1 font-black tracking-tighter text-white">NDTV</div>
+          <p class="text-xs text-neutral-400">Initializing NRCS Workflow Console...</p>
+        </div>
+      </div>
+    </div>
+
+    <script type="text/babel">
+      const { useState, useEffect, useMemo, useRef } = React;
+
+      function LIcon({ name, className = 'h-4 w-4' }) {
+        const ref = useRef(null);
+        useEffect(() => {
+          const el = ref.current;
+          if (!el || !window.lucide) return;
+          const def = window.lucide[name] || (window.lucide.icons && window.lucide.icons[name]);
+          if (!def || !window.lucide.createElement) return;
+          const svg = window.lucide.createElement(def);
+          svg.setAttribute('class', className);
+          el.innerHTML = '';
+          el.appendChild(svg);
+        }, [name, className]);
+        return <span ref={ref} className="inline-flex shrink-0 items-center justify-center" aria-hidden="true" />;
+      }
+
+      const BEATS = ['Politics', 'Business', 'Tech', 'Sports', 'Entertainment'];
+      const DESK_STATUS_ORDER = ['Queued', 'In Production', 'Ready', 'Published'];
+      const MAX_VIDEO_SECONDS = 180;
+
+      const PLATFORMS = {
+        WEB: {
+          code: 'WEB',
+          label: 'Web',
+          teamName: 'Web Team',
+          deskName: 'NDTV.com Digital Desk',
+          linkLabel: 'Web Article URL',
+          linkPlaceholder: 'https://www.ndtv.com/india-news/...',
+          formatSpec: 'SEO Headline <= 65 chars | Hero 16:9 (1200x675) | Structured Web Copy + Tags',
+          icon: 'Globe',
+        },
+        TV: {
+          code: 'TV',
+          label: 'TV',
+          teamName: 'TV Team',
+          deskName: 'Broadcast & YouTube Desk',
+          linkLabel: 'YouTube / Broadcast URL',
+          linkPlaceholder: 'https://www.youtube.com/watch?v=...',
+          formatSpec: '16:9 Broadcast HD (1920x1080) | Anchor Intro + VO <= 3:00 | Lower-Third Astons',
+          icon: 'Tv',
+        },
+        SOC: {
+          code: 'SOC',
+          label: 'Social',
+          teamName: 'Social Media Team',
+          deskName: 'Reels & Social Desk',
+          linkLabel: 'Instagram Reel / Post URL',
+          linkPlaceholder: 'https://www.instagram.com/reel/...',
+          formatSpec: '9:16 Vertical Video (1080x1920) | Reels Cut <= 90s | Hook Caption & Hashtags',
+          icon: 'Smartphone',
+        },
+      };
+
+      const ROLES = [
+        { id: 'reporter', label: 'Reporter', user: 'Aarav Sharma', title: 'Senior Political Correspondent', bureau: 'New Delhi Bureau' },
+        { id: 'editorial_head', label: 'Editorial Head', user: 'Meera Deshmukh', title: 'Managing Editor — Gatekeeping', bureau: 'Central News Desk' },
+        { id: 'desk_editor', label: 'Desk Editor', user: 'Rohan Verma', title: 'Multi-Platform Desk Lead', bureau: 'Convergence Hub' },
+      ];
+
+      const REPORTERS = [
+        { id: 'rep-aarav', name: 'Aarav Sharma', role: 'Senior Political Correspondent', beat: 'Politics', bureau: 'New Delhi' },
+        { id: 'rep-priya', name: 'Priya Nair', role: 'Markets & Policy Editor', beat: 'Business', bureau: 'Mumbai' },
+        { id: 'rep-vikram', name: 'Vikramaditya Rao', role: 'Deep-Tech & Space Correspondent', beat: 'Tech', bureau: 'Bengaluru' },
+        { id: 'rep-rhea', name: 'Rhea Chatterjee', role: 'Principal Sports Correspondent', beat: 'Sports', bureau: 'Kolkata' },
+        { id: 'rep-kabir', name: 'Kabir Malhotra', role: 'Cinema & Culture Desk', beat: 'Entertainment', bureau: 'Mumbai' },
+      ];
+
+      const INITIAL_STORIES = [
+        {
+          masterId: 'NDTV-1035',
+          headline: 'Parliament Winter Session: Key Amendments Tabled on Digital Competition Bill',
+          angle: 'Exclusive copy of the revised clause-by-clause draft reviewed ahead of floor debate; includes reactions from parliamentary standing committee members.',
+          beat: 'Politics',
+          priority: 'Breaking',
+          reporter: 'Aarav Sharma',
+          bureau: 'New Delhi',
+          targetPlatforms: ['WEB', 'TV', 'SOC'],
+          editorialStatus: 'approved',
+          editorialNote: 'Cleared for 9 PM Prime Time lead + Web live ticker + 60s Reel explainer.',
+          assetsFiled: true,
+          createdAt: '2026-12-08T04:15:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1035-WEB', platform: 'WEB', status: 'Published', assignedEditor: 'Ananya Iyer', publishedUrl: 'https://www.ndtv.com/india-news/parliament-winter-session-digital-competition-bill-1035', metrics: { pageviews: 184200, avgTimeSec: 214 } },
+            { subId: 'NDTV-1035-TV', platform: 'TV', status: 'Published', assignedEditor: 'Rohan Verma', publishedUrl: 'https://www.youtube.com/watch?v=ndtv1035bill', metrics: { views: 246800, retentionPct: 71.4 } },
+            { subId: 'NDTV-1035-SOC', platform: 'SOC', status: 'Published', assignedEditor: 'Zoya Khan', publishedUrl: 'https://www.instagram.com/reel/ndtv-1035-parliament-reel/', metrics: { reach: 312400, shares: 9420 } },
+          ],
+          scriptContent: 'ANCHOR LEAD:\nBig legislative push in Parliament this morning as revised amendments to the Digital Competition Bill land on the Lok Sabha table.\n\nREPORTER PTC (VIJAY CHOWK):\nSources tell NDTV that threshold exemptions for domestic startups have been widened.',
+          vaultFiles: [
+            { id: 'vf-1035-1', category: 'image', name: 'sansad_bhavan_winter_session_16x9.jpg', sizeLabel: '2.4 MB', uploadedAt: '04:42 IST', specNote: '1200x675 Web Lead' },
+            { id: 'vf-1035-2', category: 'script', name: 'NDTV-1035_Anchor_VO_Final.docx', sizeLabel: '48 KB', uploadedAt: '04:45 IST', specNote: 'Broadcast Script' },
+            { id: 'vf-1035-3', category: 'video', name: 'vijay_chowk_ptc_master.mp4', sizeLabel: '41.2 MB', durationSec: 118, uploadedAt: '04:54 IST', specNote: '01:58 (Valid <= 03:00)' },
+          ],
+          breakingUpdates: [
+            { id: 'bu-1035-1', timestamp: '08:12 IST', author: 'Aarav Sharma', text: 'UPDATE: Industry body NASSCOM issues statement welcoming safe-harbour clarity for Indian SaaS firms.' },
+            { id: 'bu-1035-2', timestamp: '07:20 IST', author: 'Aarav Sharma', text: 'FLASH: Floor leaders agree to 4-hour structured debate at 2:00 PM.' },
+          ],
+          deskChat: {
+            WEB: [{ id: 'c1', sender: 'Ananya Iyer', role: 'Desk Editor', time: '04:50 IST', text: 'SEO headline locked at 62 chars. Adding bullet explainer box.' }],
+            TV: [{ id: 'c2', sender: 'Rohan Verma', role: 'Desk Editor', time: '04:58 IST', text: '16:9 PTC cut looks crisp (01:58). Lower-third astons queued.' }],
+            SOC: [{ id: 'c3', sender: 'Zoya Khan', role: 'Desk Editor', time: '05:15 IST', text: 'Cut a 9:16 vertical explainer from the PTC with bold captions. Live on Reels.' }],
+          },
+        },
+        {
+          masterId: 'NDTV-1036',
+          headline: 'RBI Monetary Policy Committee Holds Repo Rate Steady at 6.5%; FY27 GDP Outlook Raised',
+          angle: 'Governor briefing breakdown with treasury desk commentary from Mumbai; focus on liquidity stance and EMI impact.',
+          beat: 'Business',
+          priority: 'Regular',
+          reporter: 'Priya Nair',
+          bureau: 'Mumbai',
+          targetPlatforms: ['WEB', 'TV'],
+          editorialStatus: 'approved',
+          editorialNote: 'Pair with home-loan EMI calculator widget on Web and Sensex split-screen on TV.',
+          assetsFiled: true,
+          createdAt: '2026-12-08T03:40:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1036-WEB', platform: 'WEB', status: 'Published', assignedEditor: 'Ananya Iyer', publishedUrl: 'https://www.ndtv.com/business/rbi-mpc-holds-repo-rate-steady-1036', metrics: { pageviews: 142500, avgTimeSec: 245 } },
+            { subId: 'NDTV-1036-TV', platform: 'TV', status: 'Published', assignedEditor: 'Rohan Verma', publishedUrl: 'https://www.youtube.com/watch?v=ndtv1036rbimpc', metrics: { views: 168900, retentionPct: 66.8 } },
+          ],
+          scriptContent: 'MUMBAI DESK PACKAGE:\nNo surprise from Mint Street this morning — RBI keeps repo rate unchanged at 6.5 percent by a 4-2 vote.',
+          vaultFiles: [
+            { id: 'vf-1036-1', category: 'image', name: 'rbi_hq_mint_street_mumbai.png', sizeLabel: '1.9 MB', uploadedAt: '04:15 IST', specNote: 'Web Lead PNG' },
+            { id: 'vf-1036-2', category: 'video', name: 'rbi_governor_soundbite_cut.mp4', sizeLabel: '54.8 MB', durationSec: 152, uploadedAt: '04:29 IST', specNote: '02:32 (Valid <= 03:00)' },
+          ],
+          breakingUpdates: [],
+          deskChat: {
+            WEB: [{ id: 'c4', sender: 'Ananya Iyer', role: 'Desk Editor', time: '04:40 IST', text: 'Published live blog + static explainer. Avg time above 4 mins.' }],
+            TV: [{ id: 'c5', sender: 'Priya Nair', role: 'Reporter', time: '04:32 IST', text: 'Clean 02:32 soundbite package in Vault; Sensex numbers updated.' }],
+            SOC: [],
+          },
+        },
+        {
+          masterId: 'NDTV-1037',
+          headline: 'ISRO Gaganyaan Uncrewed Orbital Module Completes Thermal Vacuum Qualification in Bengaluru',
+          angle: 'Direct access from ISRO Telemetry Centre; timeline check for G1 uncrewed flight and crew-escape parachute trials.',
+          beat: 'Tech',
+          priority: 'Breaking',
+          reporter: 'Vikramaditya Rao',
+          bureau: 'Bengaluru',
+          targetPlatforms: ['WEB', 'TV', 'SOC'],
+          editorialStatus: 'approved',
+          editorialNote: 'High national interest — fast-track 3D mission graphic and Reels cut.',
+          assetsFiled: true,
+          createdAt: '2026-12-08T04:50:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1037-WEB', platform: 'WEB', status: 'Published', assignedEditor: 'Ananya Iyer', publishedUrl: 'https://www.ndtv.com/science/isro-gaganyaan-orbital-module-1037', metrics: { pageviews: 218900, avgTimeSec: 198 } },
+            { subId: 'NDTV-1037-TV', platform: 'TV', status: 'Published', assignedEditor: 'Rohan Verma', publishedUrl: 'https://www.youtube.com/watch?v=ndtv1037isro', metrics: { views: 310400, retentionPct: 74.2 } },
+            { subId: 'NDTV-1037-SOC', platform: 'SOC', status: 'Published', assignedEditor: 'Zoya Khan', publishedUrl: 'https://www.instagram.com/reel/ndtv-1037-gaganyaan-isro/', metrics: { reach: 486000, shares: 18300 } },
+          ],
+          scriptContent: 'BENGALURU EXCLUSIVE:\nIndia’s human spaceflight programme cleared one of its toughest engineering milestones today.',
+          vaultFiles: [
+            { id: 'vf-1037-1', category: 'image', name: 'isro_gaganyaan_crew_module_lab.jpg', sizeLabel: '3.1 MB', uploadedAt: '05:20 IST', specNote: 'ISRO High-Res' },
+            { id: 'vf-1037-2', category: 'video', name: 'bengaluru_ursc_walkthrough.mov', sizeLabel: '62.4 MB', durationSec: 164, uploadedAt: '05:38 IST', specNote: '02:44 (Valid <= 03:00)' },
+          ],
+          breakingUpdates: [
+            { id: 'bu-1037-1', timestamp: '08:05 IST', author: 'Vikramaditya Rao', text: 'BREAKING UPDATE: ISRO Chairman confirms acoustic vibration stage moves to Sriharikota next week.' },
+          ],
+          deskChat: {
+            WEB: [{ id: 'c6', sender: 'Ananya Iyer', role: 'Desk Editor', time: '06:00 IST', text: 'Added Gaganyaan mission timeline card inside the article.' }],
+            TV: [{ id: 'c7', sender: 'Rohan Verma', role: 'Desk Editor', time: '06:12 IST', text: '16:9 walkthrough cut paired with Sriharikota launch pad B-roll.' }],
+            SOC: [{ id: 'c8', sender: 'Zoya Khan', role: 'Desk Editor', time: '06:35 IST', text: '9:16 Reel crossing 480K reach in under 2 hours!' }],
+          },
+        },
+        {
+          masterId: 'NDTV-1038',
+          headline: 'Border-Gavaskar Series Build-Up: Team India Pace Attack Trains Under Lights at Eden Gardens',
+          angle: 'Pitch inspection notes and bowling coach drill breakdown as India pacers test pink-ball seam movement.',
+          beat: 'Sports',
+          priority: 'Breaking',
+          reporter: 'Rhea Chatterjee',
+          bureau: 'Kolkata',
+          targetPlatforms: ['WEB', 'TV', 'SOC'],
+          editorialStatus: 'approved',
+          editorialNote: 'Approved for Sports top slot. Need 9:16 nets footage for Instagram Reels before noon.',
+          assetsFiled: true,
+          createdAt: '2026-12-08T05:30:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1038-WEB', platform: 'WEB', status: 'Published', assignedEditor: 'Ananya Iyer', publishedUrl: 'https://www.ndtv.com/sports/team-india-pace-attack-eden-gardens-1038', metrics: { pageviews: 96400, avgTimeSec: 176 } },
+            { subId: 'NDTV-1038-TV', platform: 'TV', status: 'In Production', assignedEditor: 'Rohan Verma', publishedUrl: '', metrics: { views: 0, retentionPct: 0 } },
+            { subId: 'NDTV-1038-SOC', platform: 'SOC', status: 'Ready', assignedEditor: 'Zoya Khan', publishedUrl: '', metrics: { reach: 0, shares: 0 } },
+          ],
+          scriptContent: 'KOLKATA REPORT:\nUnder the Eden Gardens floodlights, India’s fast-bowling unit focused on fuller lengths.',
+          vaultFiles: [
+            { id: 'vf-1038-1', category: 'image', name: 'eden_gardens_nets_session.jpg', sizeLabel: '2.1 MB', uploadedAt: '06:20 IST', specNote: '16:9 Training' },
+            { id: 'vf-1038-2', category: 'video', name: 'pace_bowlers_slowmo_nets.mp4', sizeLabel: '38.7 MB', durationSec: 104, uploadedAt: '06:34 IST', specNote: '01:44 (Valid <= 03:00)' },
+          ],
+          breakingUpdates: [],
+          deskChat: {
+            WEB: [{ id: 'c9', sender: 'Ananya Iyer', role: 'Desk Editor', time: '07:05 IST', text: 'Web copy live with Eden Gardens gallery.' }],
+            TV: [{ id: 'c10', sender: 'Rohan Verma', role: 'Desk Editor', time: '07:40 IST', text: 'Editing 16:9 slow-mo bowling graphics now; awaiting YouTube thumbnail.' }],
+            SOC: [{ id: 'c11', sender: 'Zoya Khan', role: 'Desk Editor', time: '07:55 IST', text: '9:16 vertical crop rendered and ready for drop.' }],
+          },
+        },
+        {
+          masterId: 'NDTV-1039',
+          headline: 'IFFI Goa Closing Night: Regional Cinema Sweeps Top Jury Honours Across Five Languages',
+          angle: 'Red-carpet interviews with Golden Peacock winners and analysis of independent breakout films.',
+          beat: 'Entertainment',
+          priority: 'Regular',
+          reporter: 'Kabir Malhotra',
+          bureau: 'Mumbai',
+          targetPlatforms: ['WEB', 'SOC'],
+          editorialStatus: 'approved',
+          editorialNote: 'Feature photo-essay on Web + carousel/Reel on Instagram.',
+          assetsFiled: true,
+          createdAt: '2026-12-08T06:00:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1039-WEB', platform: 'WEB', status: 'In Production', assignedEditor: 'Ananya Iyer', publishedUrl: '', metrics: { pageviews: 0, avgTimeSec: 0 } },
+            { subId: 'NDTV-1039-SOC', platform: 'SOC', status: 'Queued', assignedEditor: 'Zoya Khan', publishedUrl: '', metrics: { reach: 0, shares: 0 } },
+          ],
+          scriptContent: 'GOA / MUMBAI DESK:\nRegional storytelling took centre stage at the IFFI closing ceremony in Panaji.',
+          vaultFiles: [
+            { id: 'vf-1039-1', category: 'image', name: 'iffi_panaji_winners_stage.jpg', sizeLabel: '2.8 MB', uploadedAt: '06:50 IST', specNote: 'Red Carpet' },
+            { id: 'vf-1039-2', category: 'script', name: 'IFFI_Winners_List_Feature.txt', sizeLabel: '12 KB', uploadedAt: '06:52 IST', specNote: 'TXT Copy' },
+          ],
+          breakingUpdates: [],
+          deskChat: {
+            WEB: [{ id: 'c12', sender: 'Ananya Iyer', role: 'Desk Editor', time: '07:30 IST', text: 'Building full winners list table; dropping link shortly.' }],
+            TV: [],
+            SOC: [{ id: 'c13', sender: 'Kabir Malhotra', role: 'Reporter', time: '07:12 IST', text: 'Please tag regional directors in the 9:16 Reel caption.' }],
+          },
+        },
+        {
+          masterId: 'NDTV-1040',
+          headline: 'UPI Crosses 18 Billion Monthly Transactions; NPCI Unveils Offline Lite Wallet Expansion',
+          angle: 'Data visualization of Tier-3 & rural UPI adoption plus interviews with fintech founders.',
+          beat: 'Business',
+          priority: 'Breaking',
+          reporter: 'Priya Nair',
+          bureau: 'Mumbai',
+          targetPlatforms: ['WEB', 'TV', 'SOC'],
+          editorialStatus: 'approved',
+          editorialNote: 'Web & TV moving fast; waiting on Priya to mark Vault assets Filed.',
+          assetsFiled: false,
+          createdAt: '2026-12-08T06:25:00+05:30',
+          subIds: [
+            { subId: 'NDTV-1040-WEB', platform: 'WEB', status: 'Published', assignedEditor: 'Ananya Iyer', publishedUrl: 'https://www.ndtv.com/business/upi-18-billion-transactions-1040', metrics: { pageviews: 74200, avgTimeSec: 162 } },
+            { subId: 'NDTV-1040-TV', platform: 'TV', status: 'Published', assignedEditor: 'Rohan Verma', publishedUrl: 'https://www.youtube.com/watch?v=ndtv1040upi', metrics: { views: 88500, retentionPct: 63.1 } },
+            { subId: 'NDTV-1040-SOC', platform: 'SOC', status: 'In Production', assignedEditor: 'Zoya Khan', publishedUrl: '', metrics: { reach: 0, shares: 0 } },
+          ],
+          scriptContent: 'FINTECH DESK:\nIndia’s Unified Payments Interface crossed 18 billion monthly transactions.',
+          vaultFiles: [{ id: 'vf-1040-1', category: 'image', name: 'upi_qr_merchant_mumbai.jpg', sizeLabel: '1.6 MB', uploadedAt: '07:05 IST', specNote: 'Cover Photo' }],
+          breakingUpdates: [],
+          deskChat: {
+            WEB: [{ id: 'c14', sender: 'Ananya Iyer', role: 'Desk Editor', time: '07:46 IST', text: 'Article live! Priya, please mark Vault assets Filed.' }],
+            TV: [],
+            SOC: [{ id: 'c15', sender: 'Zoya Khan', role: 'Desk Editor', time: '08:05 IST', text: 'Working on 9:16 infographic Reel.' }],
+          },
+        },
+        {
+          masterId: 'NDTV-1041',
+          headline: 'Maharashtra Coastal Infrastructure Audit: Civic Bodies Seek Revised Green Clearances',
+          angle: 'Review of BMC and MMRDA coastal road phase-2 filings following CRZ panel observations.',
+          beat: 'Politics',
+          priority: 'Regular',
+          reporter: 'Aarav Sharma',
+          bureau: 'New Delhi',
+          targetPlatforms: ['WEB', 'TV'],
+          editorialStatus: 'revision_requested',
+          editorialNote: 'Mandatory Revision: Include the exact CRZ notification date from the Ministry affidavit and confirm on-record MMRDA spokesperson quote.',
+          assetsFiled: false,
+          createdAt: '2026-12-08T06:40:00+05:30',
+          subIds: [],
+          scriptContent: '',
+          vaultFiles: [],
+          breakingUpdates: [],
+          deskChat: { WEB: [], TV: [], SOC: [] },
+        },
+        {
+          masterId: 'NDTV-1042',
+          headline: 'Semiconductor Fab Corridor: Dholera Phase-II Water & Power Grid Tenders Opened',
+          angle: 'Procurement documents reveal 24x7 ultra-pure water desalination pipeline specifications for fab clusters in Gujarat.',
+          beat: 'Tech',
+          priority: 'Breaking',
+          reporter: 'Vikramaditya Rao',
+          bureau: 'Bengaluru',
+          targetPlatforms: ['WEB', 'TV', 'SOC'],
+          editorialStatus: 'pending',
+          editorialNote: '',
+          assetsFiled: false,
+          createdAt: '2026-12-08T08:10:00+05:30',
+          subIds: [],
+          scriptContent: '',
+          vaultFiles: [],
+          breakingUpdates: [],
+          deskChat: { WEB: [], TV: [], SOC: [] },
+        },
+        {
+          masterId: 'NDTV-1043',
+          headline: 'ISL Mid-Season Transfer Window: Bengaluru FC Eyeing Two Domestic Wingers',
+          angle: 'Club scouting sources indicate advanced talks ahead of the January registration window.',
+          beat: 'Sports',
+          priority: 'Regular',
+          reporter: 'Rhea Chatterjee',
+          bureau: 'Kolkata',
+          targetPlatforms: ['WEB', 'SOC'],
+          editorialStatus: 'pending',
+          editorialNote: '',
+          assetsFiled: false,
+          createdAt: '2026-12-08T08:25:00+05:30',
+          subIds: [],
+          scriptContent: '',
+          vaultFiles: [],
+          breakingUpdates: [],
+          deskChat: { WEB: [], TV: [], SOC: [] },
+        },
+        {
+          masterId: 'NDTV-1044',
+          headline: 'Mumbai Monsoon Film Shoot Delays: Studio Association Issues Advisory',
+          angle: 'General studio circular already covered by PTI wire two days ago without fresh interviews.',
+          beat: 'Entertainment',
+          priority: 'Regular',
+          reporter: 'Kabir Malhotra',
+          bureau: 'Mumbai',
+          targetPlatforms: ['WEB'],
+          editorialStatus: 'rejected',
+          editorialNote: 'Rejected: Duplicate wire advisory. Re-pitch only with exclusive producer insurance data.',
+          assetsFiled: false,
+          createdAt: '2026-12-08T03:15:00+05:30',
+          subIds: [],
+          scriptContent: '',
+          vaultFiles: [],
+          breakingUpdates: [],
+          deskChat: { WEB: [], TV: [], SOC: [] },
+        },
+      ];
+
+      function getTrafficLight(story) {
+        if (story.editorialStatus === 'pending') return { light: 'red', code: 'PENDING', label: 'Pending Approval' };
+        if (story.editorialStatus === 'revision_requested') return { light: 'red', code: 'REVISION', label: 'Needs Revision' };
+        if (story.editorialStatus === 'rejected') return { light: 'red', code: 'REJECTED', label: 'Rejected' };
+        const allPublished = story.subIds.length > 0 && story.subIds.every((s) => s.status === 'Published' && Boolean(s.publishedUrl));
+        if (story.assetsFiled && allPublished) return { light: 'green', code: 'LIVE', label: 'Live & Published' };
+        return { light: 'yellow', code: 'PRODUCTION', label: 'In Production' };
+      }
+
+      function createInitialMetrics(platform, seeded = true) {
+        if (!seeded) {
+          if (platform === 'WEB') return { pageviews: 0, avgTimeSec: 0 };
+          if (platform === 'TV') return { views: 0, retentionPct: 0 };
+          return { reach: 0, shares: 0 };
+        }
+        if (platform === 'WEB') return { pageviews: 18400 + Math.floor(Math.random() * 24000), avgTimeSec: 132 + Math.floor(Math.random() * 85) };
+        if (platform === 'TV') return { views: 26500 + Math.floor(Math.random() * 42000), retentionPct: Number((54 + Math.random() * 21).toFixed(1)) };
+        return { reach: 34000 + Math.floor(Math.random() * 55000), shares: 820 + Math.floor(Math.random() * 2400) };
+      }
+
+      function createPlatformSubIds(masterId, targetPlatforms, existingSubIds = []) {
+        const existingMap = new Map(existingSubIds.map((s) => [s.platform, s]));
+        const editors = { WEB: 'Ananya Iyer', TV: 'Rohan Verma', SOC: 'Zoya Khan' };
+        return targetPlatforms.map((platform) => {
+          if (existingMap.has(platform)) return existingMap.get(platform);
+          return {
+            subId: `${masterId}-${platform}`,
+            platform,
+            status: 'Queued',
+            assignedEditor: editors[platform] || 'Desk Editor',
+            publishedUrl: '',
+            metrics: createInitialMetrics(platform, false),
+          };
+        });
+      }
+
+      function formatCompactNumber(num) {
+        if (!num || Number.isNaN(num)) return '0';
+        if (num >= 1000000) return `${(num / 1000000).toFixed(2)}M`;
+        if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
+        return String(Math.round(num));
+      }
+
+      function formatDurationMMSS(seconds) {
+        const safe = Math.max(0, Math.round(seconds || 0));
+        return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+      }
+
+      function validateDeskUrl(platform, url) {
+        const trimmed = (url || '').trim();
+        if (!trimmed) return 'Please paste a published URL.';
+        try {
+          const parsed = new URL(trimmed);
+          const host = parsed.hostname.toLowerCase();
+          if (platform === 'WEB' && !host.includes('ndtv')) return 'Web Sub-ID requires an ndtv.com URL.';
+          if (platform === 'TV' && !host.includes('youtube.com') && !host.includes('youtu.be') && !host.includes('ndtv')) return 'TV Sub-ID requires a YouTube or NDTV URL.';
+          if (platform === 'SOC' && !host.includes('instagram.com')) return 'Social Sub-ID requires an instagram.com URL.';
+          return '';
+        } catch {
+          return 'Enter a valid full URL including https://';
+        }
+      }
+
+      function computeStoryROI(story) {
+        let score = 0;
+        story.subIds.forEach((sub) => {
+          if (sub.platform === 'WEB') score += (sub.metrics.pageviews || 0) * 0.002 + (sub.metrics.avgTimeSec || 0) * 0.4;
+          else if (sub.platform === 'TV') score += (sub.metrics.views || 0) * 0.0025 + (sub.metrics.retentionPct || 0) * 1.2;
+          else score += (sub.metrics.reach || 0) * 0.0016 + (sub.metrics.shares || 0) * 0.12;
+        });
+        return Math.round(score);
+      }
+
+      function TrafficLightBadge({ story }) {
+        const status = getTrafficLight(story);
+        const map = {
+          red: { wrap: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-600' },
+          yellow: { wrap: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
+          green: { wrap: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-600' },
+        }[status.light];
+        return (
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${map.wrap}`}>
+            <span className={`h-2 w-2 rounded-full ${map.dot} ${status.light === 'green' ? 'animate-pulse' : ''}`} />
+            {status.label}
+          </span>
+        );
+      }
+
+      function PriorityBadge({ priority }) {
+        if (priority === 'Breaking') {
+          return (
+            <span className="inline-flex items-center gap-1 rounded bg-[#E31E24] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
+              <LIcon name="Flame" className="h-3 w-3" />
+              Breaking
+            </span>
+          );
+        }
+        return <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-600">Regular</span>;
+      }
+
+      function DeskProgressPills({ subIds }) {
+        if (!subIds || subIds.length === 0) return <span className="text-xs italic text-slate-400">No platform Sub-IDs assigned yet</span>;
+        const cls = (st) =>
+          st === 'Published' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+          st === 'Ready' ? 'bg-sky-50 text-sky-700 border-sky-200' :
+          st === 'In Production' ? 'bg-amber-50 text-amber-800 border-amber-200' :
+          'bg-slate-100 text-slate-600 border-slate-200';
+        return (
+          <div className="flex flex-wrap gap-1.5">
+            {subIds.map((sub) => (
+              <span key={sub.subId} className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${cls(sub.status)}`}>
+                <span className="font-mono font-bold">{sub.platform}</span>
+                <span>· {sub.status}</span>
+              </span>
+            ))}
+          </div>
+        );
+      }
+
+      function MediaScriptVault({ story, onSaveScript, onToggleAssetsFiled, onAddVaultFile, onRemoveVaultFile }) {
+        const [scriptDraft, setScriptDraft] = useState(story.scriptContent || '');
+        const [savedMsg, setSavedMsg] = useState(false);
+        const [uploadErrors, setUploadErrors] = useState({ image: '', script: '', video: '' });
+        const [videoUpload, setVideoUpload] = useState({ active: false, progress: 0, fileName: '', statusText: '' });
+        const imgRef = useRef(null);
+        const scrRef = useRef(null);
+        const vidRef = useRef(null);
+        const timerRef = useRef(null);
+
+        useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
+
+        const wordCount = scriptDraft.trim() ? scriptDraft.trim().split(/\s+/).length : 0;
+        const estReadSec = Math.round((wordCount / 130) * 60);
+
+        const nowIST = () => {
+          const d = new Date();
+          return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} IST`;
+        };
+
+        const runVideoUpload = (fileName, sizeLabel, durationSec) => {
+          setUploadErrors((p) => ({ ...p, video: '' }));
+          setVideoUpload({ active: true, progress: 12, fileName, statusText: 'Checking 3:00 duration rule...' });
+          if (timerRef.current) clearInterval(timerRef.current);
+          let pct = 12;
+          timerRef.current = setInterval(() => {
+            pct += 22;
+            if (pct >= 100) {
+              clearInterval(timerRef.current);
+              timerRef.current = null;
+              setVideoUpload({ active: false, progress: 0, fileName: '', statusText: '' });
+              if (durationSec > MAX_VIDEO_SECONDS) {
+                setUploadErrors((p) => ({
+                  ...p,
+                  video: `Rejected "${fileName}": ${formatDurationMMSS(durationSec)} exceeds strict 03:00 (180s) limit.`,
+                }));
+              } else {
+                onAddVaultFile(story.masterId, {
+                  id: `vf-${Date.now()}`,
+                  category: 'video',
+                  name: fileName,
+                  sizeLabel,
+                  durationSec: Math.round(durationSec),
+                  uploadedAt: nowIST(),
+                  specNote: `${formatDurationMMSS(durationSec)} (Valid <= 03:00)`,
+                });
+              }
+            } else {
+              setVideoUpload({ active: true, progress: pct, fileName, statusText: 'Validating MP4/MOV & uploading...' });
+            }
+          }, 150);
+        };
+
+        const processFile = (cat, file) => {
+          if (!file) return;
+          const lower = file.name.toLowerCase();
+          if (cat === 'image') {
+            if (!lower.endsWith('.jpg') && !lower.endsWith('.jpeg') && !lower.endsWith('.png')) {
+              setUploadErrors((p) => ({ ...p, image: 'Only JPG / PNG files permitted.' }));
+              return;
+            }
+            setUploadErrors((p) => ({ ...p, image: '' }));
+            onAddVaultFile(story.masterId, { id: `vf-${Date.now()}`, category: 'image', name: file.name, sizeLabel: `${Math.max(1, Math.round(file.size / 1024))} KB`, uploadedAt: nowIST(), specNote: 'Image Asset' });
+          } else if (cat === 'script') {
+            if (!lower.endsWith('.txt') && !lower.endsWith('.docx')) {
+              setUploadErrors((p) => ({ ...p, script: 'Only TXT / DOCX files permitted.' }));
+              return;
+            }
+            setUploadErrors((p) => ({ ...p, script: '' }));
+            onAddVaultFile(story.masterId, { id: `vf-${Date.now()}`, category: 'script', name: file.name, sizeLabel: `${Math.max(1, Math.round(file.size / 1024))} KB`, uploadedAt: nowIST(), specNote: 'Script Doc' });
+          } else if (cat === 'video') {
+            if (!lower.endsWith('.mp4') && !lower.endsWith('.mov')) {
+              setUploadErrors((p) => ({ ...p, video: 'Only MP4 / MOV files permitted.' }));
+              return;
+            }
+            const url = URL.createObjectURL(file);
+            const v = document.createElement('video');
+            v.preload = 'metadata';
+            v.onloadedmetadata = () => { URL.revokeObjectURL(url); runVideoUpload(file.name, `${(file.size / 1048576).toFixed(1)} MB`, v.duration); };
+            v.onerror = () => { URL.revokeObjectURL(url); setUploadErrors((p) => ({ ...p, video: 'Could not read video metadata.' })); };
+            v.src = url;
+          }
+        };
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F5F6F8] p-4">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-[#121212]">Reporter Asset Filing Status</div>
+                <p className="text-xs text-slate-600">Required along with Desk Sub-ID links to turn story Green.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAssetsFiled(story.masterId)}
+                className={`rounded-lg px-3.5 py-2 text-xs font-bold text-white ${story.assetsFiled ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-[#121212] hover:bg-[#E31E24]'}`}
+              >
+                {story.assetsFiled ? 'Assets Filed ✓' : 'Mark Assets as Filed'}
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#121212]">Teleprompter &amp; Web Script Editor</h4>
+                <span className="font-mono text-xs text-slate-600 tabular-nums">{wordCount} words · Est VO {formatDurationMMSS(estReadSec)}</span>
+              </div>
+              <textarea
+                rows={5}
+                value={scriptDraft}
+                onChange={(e) => setScriptDraft(e.target.value)}
+                placeholder="Write anchor script or digital copy..."
+                className="w-full rounded-lg border border-slate-300 bg-[#F5F6F8]/50 p-3 font-mono text-xs focus:border-[#E31E24] focus:bg-white focus:outline-none"
+              />
+              <div className="mt-2 flex items-center justify-between">
+                <span className="text-xs font-medium text-emerald-600">{savedMsg ? '✓ Script saved to Vault' : ''}</span>
+                <button
+                  type="button"
+                  onClick={() => { onSaveScript(story.masterId, scriptDraft); setSavedMsg(true); setTimeout(() => setSavedMsg(false), 2000); }}
+                  className="rounded-lg bg-[#121212] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#E31E24]"
+                >
+                  Save Script
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); processFile('image', e.dataTransfer.files[0]); }} className="rounded-xl border-2 border-dashed border-slate-300 bg-white p-3.5">
+                <div className="flex items-center justify-between text-xs font-bold"><span>Images</span><span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">JPG/PNG</span></div>
+                <input ref={imgRef} type="file" accept=".jpg,.jpeg,.png" className="hidden" onChange={(e) => processFile('image', e.target.files[0])} />
+                <button type="button" onClick={() => imgRef.current.click()} className="mt-2.5 w-full rounded-lg border border-slate-300 bg-[#F5F6F8] py-2 text-xs font-semibold hover:border-[#121212]">Drop / Browse Image</button>
+                {uploadErrors.image && <p className="mt-2 text-[11px] font-semibold text-red-600">{uploadErrors.image}</p>}
+              </div>
+
+              <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); processFile('script', e.dataTransfer.files[0]); }} className="rounded-xl border-2 border-dashed border-slate-300 bg-white p-3.5">
+                <div className="flex items-center justify-between text-xs font-bold"><span>Scripts</span><span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px]">TXT/DOCX</span></div>
+                <input ref={scrRef} type="file" accept=".txt,.docx" className="hidden" onChange={(e) => processFile('script', e.target.files[0])} />
+                <button type="button" onClick={() => scrRef.current.click()} className="mt-2.5 w-full rounded-lg border border-slate-300 bg-[#F5F6F8] py-2 text-xs font-semibold hover:border-[#121212]">Drop / Browse Script</button>
+                {uploadErrors.script && <p className="mt-2 text-[11px] font-semibold text-red-600">{uploadErrors.script}</p>}
+              </div>
+
+              <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); processFile('video', e.dataTransfer.files[0]); }} className="rounded-xl border-2 border-dashed border-slate-300 bg-white p-3.5">
+                <div className="flex items-center justify-between text-xs font-bold"><span>Video</span><span className="rounded bg-red-50 px-1.5 py-0.5 font-mono text-[10px] text-[#E31E24]">MP4/MOV ≤ 3m</span></div>
+                <input ref={vidRef} type="file" accept=".mp4,.mov" className="hidden" onChange={(e) => processFile('video', e.target.files[0])} />
+                <button type="button" onClick={() => vidRef.current.click()} className="mt-2.5 w-full rounded-lg border border-slate-300 bg-[#F5F6F8] py-2 text-xs font-semibold hover:border-[#121212]">Drop / Browse Video</button>
+                <div className="mt-2 flex gap-1.5">
+                  <button type="button" disabled={videoUpload.active} onClick={() => runVideoUpload(`${story.masterId}_ptc.mp4`, '36.4 MB', 134)} className="flex-1 rounded bg-emerald-50 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100">Test 02:14</button>
+                  <button type="button" disabled={videoUpload.active} onClick={() => runVideoUpload(`${story.masterId}_uncut.mov`, '94.2 MB', 250)} className="flex-1 rounded bg-red-50 py-1 text-[10px] font-bold text-red-700 hover:bg-red-100">Test 04:10</button>
+                </div>
+                {videoUpload.active && (
+                  <div className="mt-2 space-y-1">
+                    <div className="flex justify-between text-[10px] font-semibold"><span>{videoUpload.fileName}</span><span>{videoUpload.progress}%</span></div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-[#E31E24] transition-all" style={{ width: `${videoUpload.progress}%` }} /></div>
+                  </div>
+                )}
+                {uploadErrors.video && <p className="mt-2 text-[11px] font-semibold text-red-600">{uploadErrors.video}</p>}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Stored Vault Assets ({(story.vaultFiles || []).length})</h4>
+              {(story.vaultFiles || []).length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-400">No files uploaded yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {story.vaultFiles.map((f) => (
+                    <div key={f.id} className="flex items-center justify-between py-2 text-xs">
+                      <div>
+                        <span className="font-mono font-semibold">{f.name}</span>
+                        <span className="ml-2 text-[11px] text-slate-500">{f.sizeLabel} · {f.specNote}</span>
+                      </div>
+                      <button type="button" onClick={() => onRemoveVaultFile(story.masterId, f.id)} className="text-slate-400 hover:text-red-600">Remove</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      function App() {
+        const [stories, setStories] = useState(INITIAL_STORIES);
+        const [activeRole, setActiveRole] = useState('reporter');
+        const [activeNav, setActiveNav] = useState('pipeline');
+        const [searchQuery, setSearchQuery] = useState('');
+        const [lightFilter, setLightFilter] = useState('ALL');
+        const [beatFilter, setBeatFilter] = useState('ALL');
+        const [pitchOpen, setPitchOpen] = useState(false);
+        const [drawer, setDrawer] = useState({ masterId: null, tab: 'chat', chatTeam: 'WEB' });
+        const [livePulse, setLivePulse] = useState(true);
+        const [toast, setToast] = useState(null);
+        const [istClock, setIstClock] = useState('');
+
+        // Pitch Modal State
+        const [pHead, setPHead] = useState('');
+        const [pAngle, setPAngle] = useState('');
+        const [pBeat, setPBeat] = useState('Politics');
+        const [pPriority, setPPriority] = useState('Regular');
+        const [pPlats, setPPlats] = useState(['WEB', 'TV']);
+        const [pErr, setPErr] = useState('');
+
+        // Gatekeeping State
+        const [revTarget, setRevTarget] = useState(null);
+        const [revNote, setRevNote] = useState('');
+        const [revErr, setRevErr] = useState('');
+
+        // Desk Production State
+        const [deskFilter, setDeskFilter] = useState('ALL');
+        const [urlDrafts, setUrlDrafts] = useState({});
+        const [urlErrs, setUrlErrs] = useState({});
+
+        // Drawer Chat & Breaking Update State
+        const [chatMsg, setChatMsg] = useState('');
+        const [brkText, setBrkText] = useState('');
+
+        // Analytics State
+        const [anBeat, setAnBeat] = useState('ALL');
+        const [anSort, setAnSort] = useState('roi');
+
+        useEffect(() => {
+          const tick = () => setIstClock(new Date().toLocaleTimeString('en-IN', { hour12: false }) + ' IST');
+          tick();
+          const id = setInterval(tick, 1000);
+          return () => clearInterval(id);
+        }, []);
+
+        useEffect(() => {
+          if (!livePulse) return;
+          const id = setInterval(() => {
+            setStories((prev) =>
+              prev.map((s) => ({
+                ...s,
+                subIds: s.subIds.map((sub) => {
+                  if (sub.status !== 'Published') return sub;
+                  if (sub.platform === 'WEB') return { ...sub, metrics: { ...sub.metrics, pageviews: sub.metrics.pageviews + Math.floor(Math.random() * 40 + 10) } };
+                  if (sub.platform === 'TV') return { ...sub, metrics: { ...sub.metrics, views: sub.metrics.views + Math.floor(Math.random() * 60 + 15) } };
+                  return { ...sub, metrics: { ...sub.metrics, reach: sub.metrics.reach + Math.floor(Math.random() * 90 + 25), shares: sub.metrics.shares + (Math.random() > 0.6 ? 2 : 0) } };
+                }),
+              }))
+            );
+          }, 3500);
+          return () => clearInterval(id);
+        }, [livePulse]);
+
+        const notify = (msg) => { setToast(msg); setTimeout(() => setToast(null), 3200); };
+
+        const nextMasterId = useMemo(() => {
+          const m = stories.reduce((acc, s) => Math.max(acc, parseInt(s.masterId.replace('NDTV-', ''), 10) || 1044), 1044);
+          return `NDTV-${m + 1}`;
+        }, [stories]);
+
+        const counts = useMemo(() => {
+          let red = 0, yellow = 0, green = 0, breaking = 0;
+          stories.forEach((s) => {
+            const l = getTrafficLight(s).light;
+            if (l === 'red') red++; else if (l === 'yellow') yellow++; else green++;
+            if (s.priority === 'Breaking') breaking++;
+          });
+          return { total: stories.length, red, yellow, green, breaking };
+        }, [stories]);
+
+        const pendingCount = stories.filter((s) => s.editorialStatus === 'pending' || s.editorialStatus === 'revision_requested').length;
+        const selectedStory = stories.find((s) => s.masterId === drawer.masterId) || null;
+        const roleMeta = ROLES.find((r) => r.id === activeRole) || ROLES[0];
+
+        const handleRoleSwitch = (rid) => {
+          setActiveRole(rid);
+          if (rid === 'editorial_head') setActiveNav('gatekeeping');
+          else if (rid === 'desk_editor') setActiveNav('desk');
+          else setActiveNav('pipeline');
+        };
+
+        const openStory = (masterId, tab = 'chat', chatTeam) => {
+          const st = stories.find((s) => s.masterId === masterId);
+          setDrawer({ masterId, tab, chatTeam: chatTeam || st?.targetPlatforms?.[0] || 'WEB' });
+        };
+
+        const submitPitch = (e) => {
+          e.preventDefault();
+          if (pHead.trim().length < 10) return setPErr('Headline must be at least 10 characters.');
+          if (pAngle.trim().length < 15) return setPErr('Provide editorial angle & sourcing.');
+          if (pPlats.length === 0) return setPErr('Select at least one target platform.');
+          const newStory = {
+            masterId: nextMasterId, headline: pHead.trim(), angle: pAngle.trim(), beat: pBeat, priority: pPriority,
+            reporter: 'Aarav Sharma', bureau: 'New Delhi', targetPlatforms: pPlats, editorialStatus: 'pending',
+            editorialNote: '', assetsFiled: false, createdAt: new Date().toISOString(), subIds: [],
+            scriptContent: '', vaultFiles: [], breakingUpdates: [], deskChat: { WEB: [], TV: [], SOC: [] },
+          };
+          setStories((p) => [newStory, ...p]);
+          setPHead(''); setPAngle(''); setPErr(''); setPitchOpen(false); setActiveNav('pipeline');
+          notify(`Submitted ${newStory.masterId} (Red · Pending Editorial Approval).`);
+        };
+
+        const approveStory = (id) => {
+          setStories((p) => p.map((s) => s.masterId !== id ? s : { ...s, editorialStatus: 'approved', subIds: createPlatformSubIds(s.masterId, s.targetPlatforms, s.subIds) }));
+          notify(`${id} approved — linked Sub-IDs generated (Yellow).`);
+        };
+
+        const sendRevision = (id) => {
+          if (!revNote.trim()) return setRevErr('Mandatory editorial note required.');
+          setStories((p) => p.map((s) => s.masterId === id ? { ...s, editorialStatus: 'revision_requested', editorialNote: revNote.trim() } : s));
+          setRevTarget(null); setRevNote(''); setRevErr('');
+          notify(`Revision requested on ${id}.`);
+        };
+
+        const rejectStory = (id) => {
+          setStories((p) => p.map((s) => s.masterId === id ? { ...s, editorialStatus: 'rejected', editorialNote: 'Rejected by Editorial Head.' } : s));
+          notify(`${id} marked Rejected.`);
+        };
+
+        const dropLink = (masterId, sub) => {
+          const val = urlDrafts[sub.subId] ?? sub.publishedUrl ?? '';
+          const err = validateDeskUrl(sub.platform, val);
+          if (err) return setUrlErrs((p) => ({ ...p, [sub.subId]: err }));
+          setUrlErrs((p) => ({ ...p, [sub.subId]: '' }));
+          setStories((p) => p.map((s) => {
+            if (s.masterId !== masterId) return s;
+            const subs = s.subIds.map((x) => x.subId !== sub.subId ? x : {
+              ...x, status: 'Published', publishedUrl: val.trim(),
+              metrics: (x.metrics.pageviews || x.metrics.views || x.metrics.reach) ? x.metrics : createInitialMetrics(x.platform, true),
+            });
+            const updated = { ...s, subIds: subs };
+            notify(getTrafficLight(updated).light === 'green' ? `${sub.subId} live! ${masterId} turned GREEN.` : `Live URL dropped for ${sub.subId}.`);
+            return updated;
+          }));
+        };
+
+        const filteredStories = stories.filter((s) => {
+          const l = getTrafficLight(s).light;
+          if (lightFilter !== 'ALL' && l !== lightFilter) return false;
+          if (beatFilter !== 'ALL' && s.beat !== beatFilter) return false;
+          if (searchQuery.trim()) {
+            const hay = `${s.masterId} ${s.headline} ${s.reporter} ${s.beat}`.toLowerCase();
+            if (!hay.includes(searchQuery.trim().toLowerCase())) return false;
+          }
+          return true;
+        });
+
+        const analyticsData = useMemo(() => {
+          return stories.filter((s) => (anBeat === 'ALL' || s.beat === anBeat) && s.subIds.some((x) => x.status === 'Published')).map((s) => ({
+            id: s.masterId,
+            Web: Math.round((s.subIds.find((x) => x.platform === 'WEB')?.metrics?.pageviews || 0) / 1000),
+            YouTube: Math.round((s.subIds.find((x) => x.platform === 'TV')?.metrics?.views || 0) / 1000),
+            Instagram: Math.round((s.subIds.find((x) => x.platform === 'SOC')?.metrics?.reach || 0) / 1000),
+          }));
+        }, [stories, anBeat]);
+
+        const leaderboard = useMemo(() => {
+          return REPORTERS.filter((r) => anBeat === 'ALL' || r.beat === anBeat).map((rep) => {
+            const rs = stories.filter((s) => s.reporter === rep.name);
+            let webPv = 0, ytViews = 0, igReach = 0, roi = 0;
+            rs.forEach((s) => {
+              roi += computeStoryROI(s);
+              s.subIds.forEach((sub) => {
+                if (sub.status !== 'Published') return;
+                if (sub.platform === 'WEB') webPv += sub.metrics.pageviews || 0;
+                if (sub.platform === 'TV') ytViews += sub.metrics.views || 0;
+                if (sub.platform === 'SOC') igReach += sub.metrics.reach || 0;
+              });
+            });
+            return { ...rep, count: rs.length, green: rs.filter((s) => getTrafficLight(s).light === 'green').length, webPv, ytViews, igReach, roi };
+          }).sort((a, b) => anSort === 'web' ? b.webPv - a.webPv : anSort === 'youtube' ? b.ytViews - a.ytViews : anSort === 'instagram' ? b.igReach - a.igReach : b.roi - a.roi);
+        }, [stories, anBeat, anSort]);
+
+        const RC = window.Recharts;
+
+        return (
+          <div className="flex min-h-screen bg-[#F5F6F8] text-[#121212]">
+            {/* Dark Charcoal Sidebar */}
+            <aside className="hidden w-64 shrink-0 flex-col border-r border-neutral-800 bg-[#121212] text-white lg:flex">
+              <div className="flex items-center gap-2.5 border-b border-neutral-800 px-5 py-4">
+                <div className="rounded bg-[#E31E24] px-2.5 py-1 font-black tracking-tighter text-white">NDTV</div>
+                <div>
+                  <div className="text-xs font-extrabold tracking-wider">NRCS WORKFLOW</div>
+                  <div className="text-[10px] text-neutral-400">NEW DELHI · CONVERGENCE</div>
+                </div>
+              </div>
+              <nav className="flex-1 space-y-1 px-3 py-4">
+                {[
+                  { id: 'pipeline', label: 'Master Pipeline', icon: 'LayoutDashboard' },
+                  { id: 'gatekeeping', label: 'Editorial Gatekeeping', icon: 'ShieldCheck', badge: pendingCount || null },
+                  { id: 'desk', label: 'Desk Production & Links', icon: 'Layers' },
+                  { id: 'analytics', label: 'Live Analytics & ROI', icon: 'BarChart3' },
+                ].map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => setActiveNav(n.id)}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-xs font-bold ${activeNav === n.id ? 'bg-[#E31E24] text-white' : 'text-neutral-300 hover:bg-neutral-800'}`}
+                  >
+                    <span className="flex items-center gap-2.5"><LIcon name={n.icon} className="h-4 w-4" />{n.label}</span>
+                    {n.badge && <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-[#E31E24]">{n.badge}</span>}
+                  </button>
+                ))}
+              </nav>
+              <div className="border-t border-neutral-800 p-4">
+                <div className="rounded-lg bg-neutral-900 p-3">
+                  <div className="text-[10px] font-bold uppercase text-[#E31E24]">Active Persona</div>
+                  <div className="mt-1 text-xs font-bold">{roleMeta.user}</div>
+                  <div className="text-[11px] text-neutral-400">{roleMeta.title}</div>
+                </div>
+              </div>
+            </aside>
+
+            <div className="flex min-w-0 flex-1 flex-col">
+              {/* Top Bar */}
+              <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 bg-[#121212] px-6 py-3 text-white">
+                <div className="flex items-center gap-3">
+                  <span className="rounded bg-[#E31E24] px-2 py-0.5 font-black text-xs lg:hidden">NDTV</span>
+                  <LIcon name="Radio" className="h-4 w-4 text-[#E31E24] animate-pulse" />
+                  <span className="font-mono text-xs font-bold text-neutral-300 tabular-nums">{istClock}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1 rounded-lg border border-neutral-700 bg-neutral-900 p-1">
+                    {ROLES.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => handleRoleSwitch(r.id)}
+                        className={`rounded-md px-3 py-1 text-xs font-bold ${activeRole === r.id ? 'bg-[#E31E24] text-white' : 'text-neutral-300 hover:bg-neutral-800'}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPitchOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E31E24] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B9161B]"
+                  >
+                    <LIcon name="Plus" className="h-4 w-4" />
+                    New Pitch
+                  </button>
+                </div>
+              </header>
+
+              {/* Mobile Nav Pills */}
+              <div className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 lg:hidden">
+                {[
+                  { id: 'pipeline', label: 'Pipeline' },
+                  { id: 'gatekeeping', label: `Gatekeeping (${pendingCount})` },
+                  { id: 'desk', label: 'Desk Links' },
+                  { id: 'analytics', label: 'Analytics' },
+                ].map((m) => (
+                  <button key={m.id} type="button" onClick={() => setActiveNav(m.id)} className={`shrink-0 rounded-md px-3 py-1 text-xs font-bold ${activeNav === m.id ? 'bg-[#E31E24] text-white' : 'bg-[#F5F6F8] text-slate-700'}`}>{m.label}</button>
+                ))}
+              </div>
+
+              {toast && (
+                <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-neutral-700 bg-[#121212] px-4 py-3 text-xs font-semibold text-white shadow-xl">
+                  ✓ {toast}
+                </div>
+              )}
+
+              <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 p-4 sm:p-6">
+                {/* PIPELINE */}
+                {activeNav === 'pipeline' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                      {[
+                        { id: 'ALL', label: 'All Master Pitches', val: counts.total, cls: 'bg-[#121212] text-white border-[#121212]' },
+                        { id: 'red', label: 'Red · Gatekeeping', val: counts.red, cls: 'bg-red-50 text-red-700 border-red-300' },
+                        { id: 'yellow', label: 'Yellow · Production', val: counts.yellow, cls: 'bg-amber-50 text-amber-800 border-amber-300' },
+                        { id: 'green', label: 'Green · Live Links', val: counts.green, cls: 'bg-emerald-50 text-emerald-700 border-emerald-300' },
+                      ].map((c) => (
+                        <button key={c.id} type="button" onClick={() => setLightFilter(c.id)} className={`rounded-xl border p-4 text-left ${lightFilter === c.id ? c.cls : 'border-slate-200 bg-white'}`}>
+                          <div className="text-[11px] font-bold uppercase tracking-wider opacity-80">{c.label}</div>
+                          <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums">{c.val}</div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                      <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search Master ID, headline, reporter..." className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-[#F5F6F8] px-3 py-2 text-xs focus:border-[#E31E24] focus:bg-white focus:outline-none" />
+                      <select value={beatFilter} onChange={(e) => setBeatFilter(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
+                        <option value="ALL">All Beats</option>
+                        {BEATS.map((b) => <option key={b} value={b}>{b}</option>)}
+                      </select>
+                    </div>
+
+                    <div className="space-y-3">
+                      {filteredStories.map((story) => {
+                        const traffic = getTrafficLight(story);
+                        return (
+                          <div key={story.masterId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                              <div className="space-y-2 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button type="button" onClick={() => openStory(story.masterId, 'chat')} className="rounded bg-[#121212] px-2.5 py-0.5 font-mono text-xs font-bold text-white hover:bg-[#E31E24]">{story.masterId}</button>
+                                  <TrafficLightBadge story={story} />
+                                  <PriorityBadge priority={story.priority} />
+                                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold">{story.beat}</span>
+                                </div>
+                                <h3 onClick={() => openStory(story.masterId, 'chat')} className="cursor-pointer text-base font-bold hover:text-[#E31E24]">{story.headline}</h3>
+                                <p className="text-xs text-slate-600">{story.angle}</p>
+                                {story.editorialStatus === 'revision_requested' && story.editorialNote && (
+                                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"><strong>Revision Note:</strong> {story.editorialNote}</div>
+                                )}
+                                {traffic.light === 'green' && story.breakingUpdates.length > 0 && (
+                                  <div className="rounded-lg border border-red-100 bg-red-50/60 px-3 py-2 text-xs">
+                                    <span className="font-mono text-[10px] font-bold text-[#E31E24]">FLASH ({story.breakingUpdates[0].timestamp}): </span>
+                                    {story.breakingUpdates[0].text}
+                                  </div>
+                                )}
+                                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                  <DeskProgressPills subIds={story.subIds} />
+                                  <span className="text-xs text-slate-500"><strong className="text-[#121212]">{story.reporter}</strong> · {story.assetsFiled ? 'Assets Filed ✓' : 'Vault Pending'}</span>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap gap-2 lg:flex-col lg:items-end">
+                                <button type="button" onClick={() => openStory(story.masterId, 'chat')} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold hover:border-[#121212]">Desk Chat</button>
+                                <button type="button" onClick={() => openStory(story.masterId, 'vault')} className="rounded-lg border border-slate-300 bg-[#F5F6F8] px-3 py-1.5 text-xs font-bold hover:border-[#121212]">Vault ({story.vaultFiles.length})</button>
+                                {traffic.light === 'green' && (
+                                  <button type="button" onClick={() => openStory(story.masterId, 'subids')} className="rounded-lg bg-[#E31E24] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#B9161B]">Breaking Update</button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {/* EDITORIAL GATEKEEPING */}
+                {activeNav === 'gatekeeping' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5">
+                      <div>
+                        <h2 className="text-lg font-bold">Editorial Gatekeeping Queue</h2>
+                        <p className="text-xs text-slate-500">Approve to auto-generate platform Sub-IDs, Request Revision with mandatory note, or Reject.</p>
+                      </div>
+                      {activeRole !== 'editorial_head' && (
+                        <button type="button" onClick={() => handleRoleSwitch('editorial_head')} className="rounded-lg bg-[#E31E24] px-3.5 py-2 text-xs font-bold text-white">Switch to Editorial Head</button>
+                      )}
+                    </div>
+                    {stories.filter((s) => s.editorialStatus === 'pending' || s.editorialStatus === 'revision_requested').map((story) => (
+                      <div key={story.masterId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <div className="flex flex-col justify-between gap-4 lg:flex-row">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded bg-[#121212] px-2.5 py-0.5 font-mono text-xs font-bold text-white">{story.masterId}</span>
+                              <TrafficLightBadge story={story} />
+                              <PriorityBadge priority={story.priority} />
+                              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold">{story.beat}</span>
+                            </div>
+                            <h3 className="text-base font-bold">{story.headline}</h3>
+                            <p className="text-xs text-slate-600">{story.angle}</p>
+                            <div className="text-xs text-slate-500">Prospective Sub-IDs: {story.targetPlatforms.map((p) => `${story.masterId}-${p}`).join(', ')}</div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap gap-2 lg:flex-col">
+                            <button type="button" disabled={activeRole !== 'editorial_head'} onClick={() => approveStory(story.masterId)} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Approve &amp; Assign</button>
+                            <button type="button" disabled={activeRole !== 'editorial_head'} onClick={() => { setRevTarget(story.masterId); setRevNote(story.editorialNote || ''); setRevErr(''); }} className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800 disabled:opacity-40">Request Revision</button>
+                            <button type="button" disabled={activeRole !== 'editorial_head'} onClick={() => rejectStory(story.masterId)} className="rounded-lg border border-red-200 px-4 py-2 text-xs font-bold text-red-600 disabled:opacity-40">Reject</button>
+                          </div>
+                        </div>
+                        {revTarget === story.masterId && (
+                          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                            <textarea rows={2} value={revNote} onChange={(e) => { setRevNote(e.target.value); setRevErr(''); }} placeholder="Mandatory revision note..." className="w-full rounded border border-amber-300 bg-white p-2 text-xs" />
+                            {revErr && <p className="mt-1 text-xs font-bold text-red-600">{revErr}</p>}
+                            <div className="mt-2 flex justify-end gap-2">
+                              <button type="button" onClick={() => setRevTarget(null)} className="rounded border bg-white px-3 py-1 text-xs">Cancel</button>
+                              <button type="button" onClick={() => sendRevision(story.masterId)} className="rounded bg-amber-600 px-3 py-1 text-xs font-bold text-white">Send Revision Note</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* DESK PRODUCTION & LINK DROP */}
+                {activeNav === 'desk' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5">
+                      <div>
+                        <h2 className="text-lg font-bold">Desk Production &amp; Link Drop Engine</h2>
+                        <p className="text-xs text-slate-500">Drop live Web, YouTube, and Instagram URLs into assigned Sub-ID slots.</p>
+                      </div>
+                      <div className="flex gap-1.5">
+                        {['ALL', 'WEB', 'TV', 'SOC'].map((d) => (
+                          <button key={d} type="button" onClick={() => setDeskFilter(d)} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${deskFilter === d ? 'bg-[#121212] text-white' : 'bg-[#F5F6F8] text-slate-600'}`}>{d}</button>
+                        ))}
+                      </div>
+                    </div>
+                    {stories.filter((s) => s.editorialStatus === 'approved').flatMap((story) =>
+                      story.subIds.filter((sub) => deskFilter === 'ALL' || sub.platform === deskFilter).map((sub) => {
+                        const plat = PLATFORMS[sub.platform];
+                        const draft = urlDrafts[sub.subId] ?? sub.publishedUrl ?? '';
+                        return (
+                          <div key={sub.subId} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <div className="flex flex-col justify-between gap-4 xl:flex-row">
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded bg-[#E31E24] px-2.5 py-0.5 font-mono text-xs font-bold text-white">{sub.subId}</span>
+                                  <TrafficLightBadge story={story} />
+                                  <span className="text-xs font-semibold text-slate-600">{story.assetsFiled ? 'Vault Filed ✓' : 'Awaiting Vault'}</span>
+                                </div>
+                                <h3 onClick={() => openStory(story.masterId, 'chat', sub.platform)} className="cursor-pointer text-sm font-bold hover:text-[#E31E24]">{story.headline}</h3>
+                                <p className="font-mono text-[11px] text-slate-500">{plat.formatSpec}</p>
+                              </div>
+                              <div className="w-full xl:w-[430px] space-y-2">
+                                <div className="flex gap-1">
+                                  {DESK_STATUS_ORDER.map((st) => (
+                                    <button key={st} type="button" onClick={() => setStories((p) => p.map((x) => x.masterId !== story.masterId ? x : { ...x, subIds: x.subIds.map((u) => u.subId === sub.subId ? { ...u, status: st } : u) }))} className={`rounded px-2 py-1 text-[11px] font-bold ${sub.status === st ? 'bg-[#121212] text-white' : 'bg-[#F5F6F8] text-slate-600'}`}>{st}</button>
+                                  ))}
+                                </div>
+                                <div className="flex gap-2">
+                                  <input type="url" value={draft} onChange={(e) => setUrlDrafts((p) => ({ ...p, [sub.subId]: e.target.value }))} placeholder={plat.linkPlaceholder} className="min-w-0 flex-1 rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-xs" />
+                                  <button type="button" onClick={() => dropLink(story.masterId, sub)} className="rounded-md bg-[#E31E24] px-3 py-1.5 text-xs font-bold text-white">Drop Link</button>
+                                </div>
+                                {urlErrs[sub.subId] && <p className="text-[11px] font-semibold text-red-600">{urlErrs[sub.subId]}</p>}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* ANALYTICS & LEADERBOARD */}
+                {activeNav === 'analytics' && (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5">
+                      <div>
+                        <h2 className="text-lg font-bold">Reporter Scorecard &amp; Live Sub-ID Analytics</h2>
+                        <p className="text-xs text-slate-500">Web Pageviews, YouTube Retention, and Instagram Reach rolled up to Reporter ROI.</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setLivePulse((v) => !v)} className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${livePulse ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-300 bg-white text-slate-600'}`}>Live Pulse: {livePulse ? 'ON' : 'PAUSED'}</button>
+                        <select value={anBeat} onChange={(e) => setAnBeat(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold">
+                          <option value="ALL">All Beats</option>
+                          {BEATS.map((b) => <option key={b} value={b}>{b}</option>)}
+                        </select>
+                      </div>
+                    </div>
+
+                    {RC && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <h3 className="mb-3 text-sm font-bold">Cross-Platform Reach by Master Pitch ID (in K)</h3>
+                        <div className="h-72 w-full">
+                          <RC.ResponsiveContainer width="100%" height="100%">
+                            <RC.BarChart data={analyticsData}>
+                              <RC.CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                              <RC.XAxis dataKey="id" tick={{ fontSize: 11 }} />
+                              <RC.YAxis tick={{ fontSize: 11 }} />
+                              <RC.Tooltip />
+                              <RC.Legend />
+                              <RC.Bar dataKey="Web" fill="#121212" radius={[4, 4, 0, 0]} />
+                              <RC.Bar dataKey="YouTube" fill="#E31E24" radius={[4, 4, 0, 0]} />
+                              <RC.Bar dataKey="Instagram" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                            </RC.BarChart>
+                          </RC.ResponsiveContainer>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                        <h3 className="text-sm font-bold">Reporter Performance Leaderboard</h3>
+                        <select value={anSort} onChange={(e) => setAnSort(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold">
+                          <option value="roi">Sort: ROI Score</option>
+                          <option value="web">Sort: Web PVs</option>
+                          <option value="youtube">Sort: YouTube Views</option>
+                          <option value="instagram">Sort: Instagram Reach</option>
+                        </select>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-[#F5F6F8] text-[11px] font-bold uppercase text-slate-500">
+                            <tr>
+                              <th className="px-5 py-3">Reporter</th>
+                              <th className="px-4 py-3">Beat</th>
+                              <th className="px-4 py-3 text-right">Stories (Green)</th>
+                              <th className="px-4 py-3 text-right">Web PVs</th>
+                              <th className="px-4 py-3 text-right">YouTube Views</th>
+                              <th className="px-4 py-3 text-right">IG Reach</th>
+                              <th className="px-5 py-3 text-right">ROI Index</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {leaderboard.map((row, idx) => (
+                              <tr key={row.id}>
+                                <td className="px-5 py-3 font-bold">{idx + 1}. {row.name}</td>
+                                <td className="px-4 py-3">{row.beat}</td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums">{row.count} ({row.green})</td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums">{formatCompactNumber(row.webPv)}</td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums">{formatCompactNumber(row.ytViews)}</td>
+                                <td className="px-4 py-3 text-right font-mono tabular-nums">{formatCompactNumber(row.igReach)}</td>
+                                <td className="px-5 py-3 text-right font-mono font-extrabold text-[#E31E24] tabular-nums">{row.roi.toLocaleString('en-IN')}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </main>
+            </div>
+
+            {/* PITCH MODAL */}
+            {pitchOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+                <div className="w-full max-w-xl overflow-hidden rounded-xl bg-white shadow-2xl">
+                  <div className="flex items-center justify-between bg-[#121212] px-5 py-4 text-white">
+                    <span className="font-mono text-xs font-bold text-[#E31E24]">{nextMasterId} · NEW PITCH</span>
+                    <button type="button" onClick={() => setPitchOpen(false)} className="text-xs text-slate-400 hover:text-white">Close</button>
+                  </div>
+                  <form onSubmit={submitPitch} className="space-y-4 p-5">
+                    {pErr && <div className="rounded bg-red-50 p-2 text-xs font-semibold text-red-700">{pErr}</div>}
+                    <input type="text" value={pHead} onChange={(e) => setPHead(e.target.value)} placeholder="Headline..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                    <textarea rows={3} value={pAngle} onChange={(e) => setPAngle(e.target.value)} placeholder="Editorial angle & sources..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <select value={pBeat} onChange={(e) => setPBeat(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
+                        {BEATS.map((b) => <option key={b} value={b}>{b}</option>)}
+                      </select>
+                      <select value={pPriority} onChange={(e) => setPPriority(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">
+                        <option value="Regular">Regular</option>
+                        <option value="Breaking">Breaking</option>
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      {['WEB', 'TV', 'SOC'].map((code) => (
+                        <button key={code} type="button" onClick={() => setPPlats((p) => p.includes(code) ? p.filter((x) => x !== code) : [...p, code])} className={`flex-1 rounded-lg border py-2 font-mono text-xs font-bold ${pPlats.includes(code) ? 'border-[#E31E24] bg-red-50 text-[#E31E24]' : 'border-slate-300'}`}>-{code}</button>
+                      ))}
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2">
+                      <button type="button" onClick={() => setPitchOpen(false)} className="rounded-lg border px-4 py-2 text-xs font-semibold">Cancel</button>
+                      <button type="submit" className="rounded-lg bg-[#E31E24] px-4 py-2 text-xs font-bold text-white">Submit Pitch</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {/* SLIDE-OVER STORY DRAWER */}
+            {selectedStory && (
+              <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
+                <div className="flex h-full w-full max-w-2xl flex-col bg-[#F5F6F8] shadow-2xl">
+                  <div className="bg-[#121212] px-6 py-4 text-white">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-[#E31E24] px-2 py-0.5 font-mono text-xs font-bold">{selectedStory.masterId}</span>
+                          <TrafficLightBadge story={selectedStory} />
+                        </div>
+                        <h2 className="mt-2 text-base font-bold">{selectedStory.headline}</h2>
+                      </div>
+                      <button type="button" onClick={() => setDrawer((p) => ({ ...p, masterId: null }))} className="text-xs text-slate-400 hover:text-white">Close ✕</button>
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      {[['chat', 'Desk Chat'], ['vault', 'Media & Script Vault'], ['subids', 'Sub-IDs & Breaking']].map(([id, lbl]) => (
+                        <button key={id} type="button" onClick={() => setDrawer((p) => ({ ...p, tab: id }))} className={`rounded-lg px-3 py-1.5 text-xs font-bold ${drawer.tab === id ? 'bg-[#E31E24] text-white' : 'bg-white/10 text-slate-300'}`}>{lbl}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 space-y-4 overflow-y-auto p-6">
+                    {drawer.tab === 'chat' && (
+                      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <div className="grid grid-cols-3 border-b bg-[#F5F6F8]">
+                          {Object.values(PLATFORMS).map((pl) => (
+                            <button key={pl.code} type="button" onClick={() => setDrawer((p) => ({ ...p, chatTeam: pl.code }))} className={`border-b-2 py-2.5 text-xs font-bold ${drawer.chatTeam === pl.code ? 'border-[#E31E24] bg-white text-[#E31E24]' : 'border-transparent text-slate-600'}`}>{pl.teamName}</button>
+                          ))}
+                        </div>
+                        <div className="bg-slate-900 px-4 py-2 text-[11px] text-slate-300"><strong className="text-[#E31E24]">Spec: </strong>{PLATFORMS[drawer.chatTeam].formatSpec}</div>
+                        <div className="max-h-64 space-y-2 overflow-y-auto p-4">
+                          {(selectedStory.deskChat[drawer.chatTeam] || []).map((m) => (
+                            <div key={m.id} className="rounded-lg bg-[#F5F6F8] p-2.5 text-xs">
+                              <div className="flex justify-between font-bold"><span>{m.sender} ({m.role})</span><span className="font-mono text-slate-400">{m.time}</span></div>
+                              <p className="mt-1 text-slate-700">{m.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                        <form onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!chatMsg.trim()) return;
+                          const t = new Date();
+                          const ts = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} IST`;
+                          setStories((p) => p.map((s) => s.masterId !== selectedStory.masterId ? s : { ...s, deskChat: { ...s.deskChat, [drawer.chatTeam]: [...(s.deskChat[drawer.chatTeam] || []), { id: `m-${Date.now()}`, sender: roleMeta.user, role: roleMeta.label, time: ts, text: chatMsg.trim() }] } }));
+                          setChatMsg('');
+                        }} className="flex gap-2 border-t p-3">
+                          <input type="text" value={chatMsg} onChange={(e) => setChatMsg(e.target.value)} placeholder={`Message ${PLATFORMS[drawer.chatTeam].teamName}...`} className="flex-1 rounded-lg border px-3 py-1.5 text-xs" />
+                          <button type="submit" className="rounded-lg bg-[#121212] px-4 py-1.5 text-xs font-bold text-white">Send</button>
+                        </form>
+                      </div>
+                    )}
+
+                    {drawer.tab === 'vault' && (
+                      <MediaScriptVault
+                        key={selectedStory.masterId}
+                        story={selectedStory}
+                        onSaveScript={(id, txt) => { setStories((p) => p.map((s) => s.masterId === id ? { ...s, scriptContent: txt } : s)); notify(`Script saved for ${id}.`); }}
+                        onToggleAssetsFiled={(id) => setStories((p) => p.map((s) => s.masterId === id ? { ...s, assetsFiled: !s.assetsFiled } : s))}
+                        onAddVaultFile={(id, f) => setStories((p) => p.map((s) => s.masterId === id ? { ...s, vaultFiles: [...s.vaultFiles, f] } : s))}
+                        onRemoveVaultFile={(id, fid) => setStories((p) => p.map((s) => s.masterId === id ? { ...s, vaultFiles: s.vaultFiles.filter((x) => x.id !== fid) } : s))}
+                      />
+                    )}
+
+                    {drawer.tab === 'subids' && (
+                      <div className="space-y-4">
+                        {getTrafficLight(selectedStory).light === 'green' && (
+                          <div className="rounded-xl border border-emerald-200 bg-white p-4">
+                            <div className="text-xs font-bold text-[#E31E24]">PUSH BREAKING UPDATE (RETAINS GREEN STATUS)</div>
+                            <form onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!brkText.trim()) return;
+                              const t = new Date();
+                              const ts = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} IST`;
+                              setStories((p) => p.map((s) => s.masterId === selectedStory.masterId ? { ...s, breakingUpdates: [{ id: `bu-${Date.now()}`, timestamp: ts, author: roleMeta.user, text: brkText.trim() }, ...s.breakingUpdates] } : s));
+                              setBrkText('');
+                              notify(`Breaking update pushed to ${selectedStory.masterId}.`);
+                            }} className="mt-2 flex gap-2">
+                              <input type="text" value={brkText} onChange={(e) => setBrkText(e.target.value)} placeholder="Flash update..." className="flex-1 rounded-lg border px-3 py-1.5 text-xs" />
+                              <button type="submit" className="rounded-lg bg-[#E31E24] px-3.5 py-1.5 text-xs font-bold text-white">Push</button>
+                            </form>
+                            {selectedStory.breakingUpdates.map((u) => (
+                              <div key={u.id} className="mt-2 rounded bg-red-50 p-2 text-xs"><strong>{u.timestamp}:</strong> {u.text}</div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                          <DeskProgressPills subIds={selectedStory.subIds} />
+                          {selectedStory.subIds.map((sub) => (
+                            <div key={sub.subId} className="flex items-center justify-between border-t pt-2 text-xs">
+                              <span className="font-mono font-bold">{sub.subId}</span>
+                              <span>{sub.publishedUrl ? <a href={sub.publishedUrl} target="_blank" className="font-mono text-emerald-700 underline">Live URL</a> : sub.status}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
